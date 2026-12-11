@@ -1,0 +1,80 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String
+  passwordHash String
+  description  String   @default("")
+  logoUrl      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  events       Event[]
+}
+
+model Event {
+  id                   String           @id @default(cuid())
+  organizationId       String
+  organization         Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                 String
+  slug                 String           @unique
+  description          String           @default("")
+  category             String           @default("Other")
+  eventDate            DateTime
+  startTime            String           @default("")
+  endTime              String           @default("")
+  venue                String           @default("")
+  mode                 String           @default("OFFLINE")
+  organizerName        String           @default("")
+  contactEmail         String           @default("")
+  status               String           @default("DRAFT")
+  registrationStart    DateTime?
+  registrationEnd      DateTime?
+  capacity             Int              @default(100)
+  remainingCapacity    Int              @default(100)
+  pageConfig           Json
+  formConfig           Json
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  ticketCategories     TicketCategory[]
+  registrations        Registration[]
+  @@index([organizationId, status])
+  @@index([eventDate])
+}
+
+model TicketCategory {
+  id                String         @id @default(cuid())
+  eventId           String
+  event             Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name              String
+  quantity          Int
+  remainingQuantity Int
+  createdAt         DateTime       @default(now())
+  registrations     Registration[]
+  @@index([eventId])
+}
+
+model Registration {
+  id               String         @id @default(cuid())
+  publicId         String         @unique @default(cuid())
+  eventId          String
+  event            Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  ticketCategoryId String
+  ticketCategory   TicketCategory @relation(fields: [ticketCategoryId], references: [id], onDelete: Cascade)
+  name             String
+  email            String
+  phone            String?
+  answers          Json
+  createdAt        DateTime       @default(now())
+  @@unique([eventId, email])
+  @@index([eventId, createdAt])
+  @@index([email])
+}
