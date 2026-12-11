@@ -8,6 +8,9 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import nodemailer from 'nodemailer';
 import path from 'node:path';
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import multer from 'multer';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from './db';
@@ -24,6 +27,17 @@ app.use(helmet());
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173', credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser() as any);
+const uploadDirectory = path.resolve(process.cwd(), '../uploads');
+fs.mkdirSync(uploadDirectory, { recursive: true });
+app.use('/uploads', express.static(uploadDirectory, { dotfiles: 'deny', maxAge: '1d', immutable: true }));
+const imageUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, done) => done(null, uploadDirectory),
+    filename: (_req, file, done) => done(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`)
+  }),
+  fileFilter: (_req, file, done) => done(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)),
+  limits: { fileSize: 5 * 1024 * 1024, files: 2 }
+});
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }) as any);
 app.use('/api/public', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }) as any);
 
@@ -51,6 +65,7 @@ const eventSchema = z.object({
   organizerName: z.string().max(120).optional().default(''), contactEmail: z.string().email().or(z.literal('')).optional().default(''),
   capacity: z.number().int().min(1).max(100000).default(100), registrationStart: z.string().datetime().nullable().optional(),
   registrationEnd: z.string().datetime().nullable().optional(),
+  bannerUrl: z.string().max(500).nullable().optional(), logoUrl: z.string().max(500).nullable().optional(),
   ticketCategories: z.array(z.object({ name: z.string().trim().min(1).max(80), quantity: z.number().int().min(1).max(100000) })).min(1).max(12).optional(),
   pageConfig: z.record(z.string(), z.unknown()).optional(), formConfig: z.array(z.object({ id: z.string(), label: z.string().min(1).max(80),
     type: z.enum(['text','textarea','email','phone','number','select','radio','checkbox','date']), required: z.boolean(), options: z.array(z.string()).optional() })).optional()
@@ -93,6 +108,11 @@ app.get('/api/auth/me', auth, async (req: AuthRequest, res) => {
 app.get('/api/organizations/me', auth, async (req: AuthRequest, res) => {
   const org = await prisma.organization.findUnique({ where: { id: req.organizationId }, select: { id: true, name: true, email: true, phone: true, description: true, logoUrl: true } });
   return org ? res.json(org) : fail(res, 404, 'Organization not found.');
+});
+app.put('/api/organizations/me/logo', auth, imageUpload.single('logo') as any, async (req: AuthRequest, res) => {
+  if (!req.file) return fail(res, 400, 'Choose a JPG, PNG, or WebP logo under 5 MB.');
+  const organization = await prisma.organization.update({ where: { id: req.organizationId }, data: { logoUrl: `/uploads/${req.file.filename}` }, select: { id: true, name: true, email: true, phone: true, description: true, logoUrl: true } });
+  return res.json({ organization });
 });
 
 app.get('/api/dashboard/stats', auth, async (req: AuthRequest, res) => {
@@ -149,6 +169,17 @@ app.get('/api/events/:id', auth, async (req: AuthRequest, res) => {
   const event = await prisma.event.findFirst({ where: { id: String(req.params.id), organizationId: req.organizationId }, include: { ticketCategories: true, _count: { select: { registrations: true } } } });
   return event ? res.json({ event }) : fail(res, 404, 'Event not found.');
 });
+app.post('/api/events/:id/media', auth, imageUpload.fields([{ name: 'banner', maxCount: 1 }, { name: 'logo', maxCount: 1 }]) as any, async (req: AuthRequest, res) => {
+  const event = await prisma.event.findFirst({ where: { id: String(req.params.id), organizationId: req.organizationId }, select: { id: true } });
+  if (!event) return fail(res, 404, 'Event not found.');
+  const files = req.files as { banner?: Express.Multer.File[]; logo?: Express.Multer.File[] } | undefined;
+  const data: { bannerUrl?: string; logoUrl?: string } = {};
+  if (files?.banner?.[0]) data.bannerUrl = `/uploads/${files.banner[0].filename}`;
+  if (files?.logo?.[0]) data.logoUrl = `/uploads/${files.logo[0].filename}`;
+  if (!Object.keys(data).length) return fail(res, 400, 'Choose a banner or logo image (JPG, PNG, or WebP, up to 5 MB each).');
+  const updated = await prisma.event.update({ where: { id: event.id }, data, include: { ticketCategories: true } });
+  return res.json({ event: updated });
+});
 app.put('/api/events/:id', auth, async (req: AuthRequest, res) => {
   const parsed = eventSchema.partial().safeParse(req.body);
   if (!parsed.success) return fail(res, 400, parsed.error.issues[0]?.message || 'Check the event details.');
@@ -163,6 +194,7 @@ app.put('/api/events/:id', auth, async (req: AuthRequest, res) => {
   if (input.formConfig) update.formConfig = input.formConfig;
   delete update.ticketCategories;
   if (input.capacity !== undefined && input.capacity < existing.capacity - existing.remainingCapacity) return fail(res, 400, 'Capacity cannot be lower than confirmed registrations.');
+  if (input.ticketCategories && input.capacity !== undefined && input.ticketCategories.reduce((n, t) => n + t.quantity, 0) < input.capacity) return fail(res, 400, 'Ticket quantities must add up to at least the event capacity.');
   if (input.capacity !== undefined) update.remainingCapacity = input.capacity - (existing.capacity - existing.remainingCapacity);
   const event = await prisma.event.update({ where: { id: existing.id }, data: update, include: { ticketCategories: true } });
   if (input.ticketCategories) {
@@ -203,13 +235,19 @@ app.get('/api/events/:id/registrations', auth, async (req: AuthRequest, res) => 
   if (!event) return fail(res, 404, 'Event not found.');
   const search = String(req.query.search || '').trim();
   const category = String(req.query.category || '').trim();
-  const rows = await prisma.registration.findMany({ where: { eventId: event.id, ...(category ? { ticketCategoryId: category } : {}), ...(search ? { OR: [{ name: { contains: search, mode: 'insensitive' } }, { email: { contains: search, mode: 'insensitive' } }, { phone: { contains: search, mode: 'insensitive' } }] } : {}) }, include: { ticketCategory: true }, orderBy: { createdAt: 'desc' } });
+  const from = String(req.query.from || ''), to = String(req.query.to || '');
+  const createdAt = from || to ? { ...(from && !Number.isNaN(Date.parse(from)) ? { gte: new Date(`${from}T00:00:00`) } : {}), ...(to && !Number.isNaN(Date.parse(to)) ? { lte: new Date(`${to}T23:59:59.999`) } : {}) } : undefined;
+  const where = { eventId: event.id, ...(category ? { ticketCategoryId: category } : {}), ...(createdAt ? { createdAt } : {}), ...(search ? { OR: [{ name: { contains: search, mode: 'insensitive' as const } }, { email: { contains: search, mode: 'insensitive' as const } }, { phone: { contains: search, mode: 'insensitive' as const } }] } : {}) };
+  const rows = await prisma.registration.findMany({ where, include: { ticketCategory: true }, orderBy: { createdAt: 'desc' } });
   return res.json({ registrations: rows });
 });
 app.get('/api/events/:id/registrations/export', auth, async (req: AuthRequest, res) => {
   const event = await prisma.event.findFirst({ where: { id: String(req.params.id), organizationId: req.organizationId }, select: { id: true, slug: true } });
   if (!event) return fail(res, 404, 'Event not found.');
-  const rows = await prisma.registration.findMany({ where: { eventId: event.id }, include: { ticketCategory: true }, orderBy: { createdAt: 'asc' } });
+  const search = String(req.query.search || '').trim(), category = String(req.query.category || '').trim();
+  const from = String(req.query.from || ''), to = String(req.query.to || '');
+  const createdAt = from || to ? { ...(from && !Number.isNaN(Date.parse(from)) ? { gte: new Date(`${from}T00:00:00`) } : {}), ...(to && !Number.isNaN(Date.parse(to)) ? { lte: new Date(`${to}T23:59:59.999`) } : {}) } : undefined;
+  const rows = await prisma.registration.findMany({ where: { eventId: event.id, ...(category ? { ticketCategoryId: category } : {}), ...(createdAt ? { createdAt } : {}), ...(search ? { OR: [{ name: { contains: search, mode: 'insensitive' as const } }, { email: { contains: search, mode: 'insensitive' as const } }, { phone: { contains: search, mode: 'insensitive' as const } }] } : {}) }, include: { ticketCategory: true }, orderBy: { createdAt: 'asc' } });
   const quote = (v: unknown) => {
     const value = String(v ?? '').replace(/[\r\n]+/g, ' ');
     const safe = /^[\t=+\-@]/.test(value) ? `'${value}` : value;
@@ -218,6 +256,17 @@ app.get('/api/events/:id/registrations/export', auth, async (req: AuthRequest, r
   const lines = [['Registration ID','Name','Email','Phone','Ticket','Registered At'], ...rows.map((r) => [r.publicId, r.name, r.email, r.phone || '', r.ticketCategory.name, r.createdAt.toISOString()])];
   res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="${event.slug}-participants.csv"`);
   return res.send(lines.map((row) => row.map(quote).join(',')).join('\r\n'));
+});
+app.get('/api/events/:id/analytics', auth, async (req: AuthRequest, res) => {
+  const event = await prisma.event.findFirst({ where: { id: String(req.params.id), organizationId: req.organizationId }, select: { id: true, capacity: true, remainingCapacity: true } });
+  if (!event) return fail(res, 404, 'Event not found.');
+  const [categories, registrations] = await Promise.all([
+    prisma.ticketCategory.findMany({ where: { eventId: event.id }, select: { id: true, name: true, quantity: true, remainingQuantity: true, _count: { select: { registrations: true } } }, orderBy: { createdAt: 'asc' } }),
+    prisma.registration.findMany({ where: { eventId: event.id }, select: { createdAt: true }, orderBy: { createdAt: 'asc' } })
+  ]);
+  const byDay = new Map<string, number>();
+  for (const registration of registrations) { const day = registration.createdAt.toISOString().slice(0, 10); byDay.set(day, (byDay.get(day) || 0) + 1); }
+  return res.json({ total: registrations.length, capacity: event.capacity, remaining: event.remainingCapacity, categories: categories.map((c) => ({ ...c, registered: c._count.registrations })), byDay: [...byDay].map(([date, count]) => ({ date, count })) });
 });
 
 function isOpen(event: { status: string; registrationStart: Date | null; registrationEnd: Date | null; eventDate: Date; remainingCapacity: number }) {
@@ -288,6 +337,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 app.use((err: unknown, _req: express.Request, res: Response, _next: NextFunction) => {
+  if (err instanceof multer.MulterError) return fail(res, 400, err.code === 'LIMIT_FILE_SIZE' ? 'Images must be 5 MB or smaller.' : 'Choose one banner and one logo at most.');
   console.error(err);
   return fail(res, 500, 'Something went wrong. Please try again.');
 });

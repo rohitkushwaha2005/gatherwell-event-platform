@@ -12,18 +12,19 @@ Gatherwell is a full-stack event management and free registration app. Organizat
 ## Implemented flows
 
 - Organization signup, sign-in, persistent session, sign-out.
-- Dashboard event and registration counts, upcoming events, and recent registrants.
-- Event creation with dates, location/online format, organizer contact, free ticket category, and capacity.
-- Event page editor with editable sections, show/hide, up/down ordering, and accent color. Preview uses the public-page renderer.
+- Dashboard event and registration counts, upcoming and past events, and recent registrants.
+- Event creation and editing with dates, location/online format, organizer contact, multiple free ticket categories, capacity, and registration windows.
+- Event page editor with editable sections, show/hide, add/remove and ordering, font and accent color, banner and logo uploads. Preview uses the public-page renderer.
 - Registration field editor with required/optional controls, nine field types, and choice options.
 - Draft/publish/unpublish/close event states and readable public slugs.
 - Public event page and dynamic registration form with server-side required/email validation.
 - Atomic database capacity decrements inside a transaction, one registration per email per event, confirmation screen, and optional SMTP email.
-- Organization-scoped guest list, search, ticket filter, and CSV download.
+- Organization-scoped guest list with search, ticket/date filters, attendee answers and contact details, category registration counts, and filtered CSV download.
+- Image uploads are limited to JPG, PNG, or WebP files up to 5 MB; files are served from `/uploads`.
 
-## Not implemented yet
+## Remaining limits
 
-Logo/banner file uploads, editing an existing event's basic details, registration date filtering, charts, ticket QR codes, platform admin panel, and multiple page templates. The current UI uses one responsive template and text-based event content. The API tests use a mocked Prisma client; a live PostgreSQL migration and end-to-end database flow still need to be run after PostgreSQL is available.
+Ticket QR codes, a platform admin panel, and multiple page templates are outside this iteration. The current UI uses one responsive template. The API tests use a mocked Prisma client; apply the migrations and run a live database flow after PostgreSQL is available.
 
 ## Requirements
 
@@ -85,6 +86,8 @@ The `Registration` table has a unique `(eventId, email)` constraint. A registrat
 - `GET /api/events`, `POST /api/events`, `GET/PUT/DELETE /api/events/:id`
 - `POST /api/events/:id/publish`, `POST /api/events/:id/unpublish`, `POST /api/events/:id/close`
 - `GET /api/events/:id/registrations`, `GET /api/events/:id/registrations/export`
+- `GET /api/events/:id/analytics`, `POST /api/events/:id/media`
+- `GET /api/organizations/me`, `PUT /api/organizations/me/logo`
 - `GET /api/public/events/:slug`, `POST /api/public/events/:slug/register`
 - `GET /api/health`
 

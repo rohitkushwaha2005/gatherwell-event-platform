@@ -36,6 +36,8 @@ model Event {
   organizerName        String           @default("")
   contactEmail         String           @default("")
   status               String           @default("DRAFT")
+  bannerUrl            String?
+  logoUrl              String?
   registrationStart    DateTime?
   registrationEnd      DateTime?
   capacity             Int              @default(100)

@@ -1,0 +1,2 @@
+ALTER TABLE "Event" ADD COLUMN "bannerUrl" TEXT;
+ALTER TABLE "Event" ADD COLUMN "logoUrl" TEXT;
