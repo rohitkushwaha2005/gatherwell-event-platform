@@ -87,7 +87,8 @@ app.post('/api/auth/register', async (req, res) => {
   if (!parsed.success) return fail(res, 400, parsed.error.issues[0]?.message || 'Please check the form.');
   try {
     const data = parsed.data;
-    const organization = await prisma.organization.create({ data: { ...data, passwordHash: await bcrypt.hash(data.password, 12) }, select: { id: true, name: true, email: true, phone: true, description: true, logoUrl: true } });
+    const { password, ...organizationData } = data;
+    const organization = await prisma.organization.create({ data: { ...organizationData, passwordHash: await bcrypt.hash(password, 12) }, select: { id: true, name: true, email: true, phone: true, description: true, logoUrl: true } });
     setSession(res, organization.id);
     return res.status(201).json({ organization: organizationView(organization) });
   } catch (e: any) { if (e.code === 'P2002') return fail(res, 409, 'An account with that email already exists.'); throw e; }
@@ -338,7 +339,7 @@ if (process.env.NODE_ENV === 'production') {
 
 app.use((err: unknown, _req: express.Request, res: Response, _next: NextFunction) => {
   if (err instanceof multer.MulterError) return fail(res, 400, err.code === 'LIMIT_FILE_SIZE' ? 'Images must be 5 MB or smaller.' : 'Choose one banner and one logo at most.');
-  console.error(err);
+  console.error(`Unhandled request error (${err instanceof Error ? err.name : 'unknown'}).`);
   return fail(res, 500, 'Something went wrong. Please try again.');
 });
 
