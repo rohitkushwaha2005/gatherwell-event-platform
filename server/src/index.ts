@@ -52,7 +52,7 @@ const eventSchema = z.object({
   capacity: z.number().int().min(1).max(100000).default(100), registrationStart: z.string().datetime().nullable().optional(),
   registrationEnd: z.string().datetime().nullable().optional(),
   ticketCategories: z.array(z.object({ name: z.string().trim().min(1).max(80), quantity: z.number().int().min(1).max(100000) })).min(1).max(12).optional(),
-  pageConfig: z.record(z.unknown()).optional(), formConfig: z.array(z.object({ id: z.string(), label: z.string().min(1).max(80),
+  pageConfig: z.record(z.string(), z.unknown()).optional(), formConfig: z.array(z.object({ id: z.string(), label: z.string().min(1).max(80),
     type: z.enum(['text','textarea','email','phone','number','select','radio','checkbox','date']), required: z.boolean(), options: z.array(z.string()).optional() })).optional()
 });
 

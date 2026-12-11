@@ -23,7 +23,7 @@ Gatherwell is a full-stack event management and free registration app. Organizat
 
 ## Not implemented yet
 
-Logo/banner file uploads, multi-step editing of an existing event's basic details, registration date filtering, charts, ticket QR codes, platform admin panel, multiple page templates, and automated end-to-end/API test coverage. The current UI uses one responsive template and text-based event content. The API includes the core CRUD and guest flows; some optional assignment endpoints such as organization profile editing are not included.
+Logo/banner file uploads, editing an existing event's basic details, registration date filtering, charts, ticket QR codes, platform admin panel, and multiple page templates. The current UI uses one responsive template and text-based event content. The API tests use a mocked Prisma client; a live PostgreSQL migration and end-to-end database flow still need to be run after PostgreSQL is available.
 
 ## Requirements
 
@@ -104,4 +104,4 @@ The `Registration` table has a unique `(eventId, email)` constraint. A registrat
 - `npm run db:generate` — generate Prisma Client.
 - `npm run db:migrate` — create/apply a local Prisma migration.
 - `npm run db:seed` — upsert the sample organization and event.
-- `npm test` — run the configured test suites (coverage is still incomplete).
+- `npm test` — run the API access-control/registration tests and client validation tests. Database-backed integration coverage is still incomplete.
